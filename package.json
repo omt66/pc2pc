@@ -1,6 +1,6 @@
 {
   "name": "pc2pc",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "author": "omt66",
   "description": "Safely share clipboard text, images, files and folders, with optional Mac-to-Windows mouse and keyboard control",
   "license": "MIT",

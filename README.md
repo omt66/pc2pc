@@ -2,6 +2,8 @@
 
 Safely sync clipboard text, images, files and folders across computers on the same network.
 
+![One keyboard and mouse control a Windows laptop on the left, a MacBook Pro in the center, and a Linux laptop on the right.](docs/pc2pc.jpg)
+
 ## Setup on each computer
 
 pc2pc is available on [npm](https://www.npmjs.com/package/pc2pc). Use Node.js 26.15.1+ on each computer. On macOS, install Xcode Command Line Tools first.
