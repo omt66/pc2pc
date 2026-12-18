@@ -6,7 +6,7 @@ Safely sync clipboard text, images, files and folders across computers on the sa
 
 ## Setup on each computer
 
-pc2pc is available on [npm](https://www.npmjs.com/package/pc2pc). Use Node.js 26.15.1+ on each computer. On macOS, install Xcode Command Line Tools first.
+pc2pc is available on [npm](https://www.npmjs.com/package/pc2pc). Use Node.js 26.15.1+ on each computer. The npm package includes prebuilt helpers for Apple silicon and Intel Macs.
 
 Run this command on each computer to install pc2pc globally.
 
@@ -14,7 +14,7 @@ Run this command on each computer to install pc2pc globally.
 npm i -g pc2pc
 ```
 
-To install from source, run `nvm use` (if you use nvm) and `npm link` in the repository root. On macOS, also run `npm run build:mac`.
+To install from source, run `nvm use` (if you use nvm) and `npm link` in the repository root. On macOS, install Xcode Command Line Tools and run `npm run build:mac`.
 
 - **Windows** — Use Windows PowerShell 5.1.
 - **Linux** — Install `wl-clipboard` (Wayland) or `xclip` (X11). For saved pairing, install `secret-tool` and enable a desktop keyring.

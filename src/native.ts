@@ -71,7 +71,7 @@ export class NativeClipboard implements Clipboard {
     this.child.on("error", fail)
     this.child.stdin!.on("error", fail)
     this.child.on("exit", () =>
-      fail(new Error("Native clipboard helper exited. Run npm run build:mac on macOS.")),
+      fail(new Error("Native clipboard helper exited.")),
     )
   }
   private request(command: object): Promise<Response> {
