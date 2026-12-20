@@ -135,7 +135,8 @@ async function main() {
     let peer = mode === "listen" ? `[${socket.remoteAddress}:${socket.remotePort}] ` : ""
     let log = (message: string) => console.log(peer + message)
     channel.once("ready", (peerControl) => {
-      if (channel.side) peer = peerLabel(channel.side, channel.peerPlatform, socket.remoteAddress) + " "
+      let peerName = channel.isClient ? "server" : channel.side
+      if (peerName) peer = peerLabel(peerName, channel.peerPlatform, socket.remoteAddress) + " "
       if (mode === "listen") log("Connected.")
       if (attempts) {
         console.log(`Reconnected to ${host}:${port}.`)
