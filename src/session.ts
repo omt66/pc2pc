@@ -6,12 +6,12 @@ import { Receiver, prepareContent, sendBundle } from "./transfer.ts"
 import type { Clipboard, Content, Message, Offer } from "./types.ts"
 import type { SecureChannel } from "./secure-channel.ts"
 
-function transferLabel({ kind, entries }: Pick<Offer, "kind" | "entries">) {
-  if (kind === "text") return kind
+function transferLabel({ kind, entries }: Pick<Offer, "kind" | "entries">, label: string = kind) {
+  if (kind === "text") return label
   let names = entries
     .filter((entry) => !entry.path.includes("/"))
     .map((entry) => entry.path.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, "�"))
-  return `${kind} (${names.join(", ")})`
+  return `${label} (${names.join(", ")})`
 }
 
 type Bundle = ReturnType<typeof prepareContent>
@@ -166,7 +166,7 @@ class ClipboardSession {
       this.pending = undefined
       let generation = this.generation
       try {
-        this.log(`Sending ${transferLabel(bundle)}: ${(bundle.total / 1024 / 1024).toFixed(1)} MiB`)
+        this.log(`${transferLabel(bundle, "Preparing clipboard")}: ${(bundle.total / 1024 / 1024).toFixed(1)} MiB`)
         await sendBundle(this.channel, bundle, () => this.closed || generation !== this.generation)
         sent = true
       } catch (error) {
