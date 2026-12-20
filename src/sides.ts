@@ -7,6 +7,14 @@ export function sideEdge(name: unknown) {
   return /^(left|right|top|bottom)[a-zA-Z0-9_-]*$/.exec(name)?.[1]
 }
 
+let platformNames = new Map([["darwin", "Mac"], ["win32", "PC"], ["linux", "Linux"]])
+
+export function peerLabel(side: string, platform: string | undefined, address: string | undefined) {
+  let name = platformNames.get(platform ?? "") ?? "Unknown"
+  let ip = address?.replace(/^::ffff:(?=\d+\.)/i, "") ?? "Unknown"
+  return `[${side}:${name}:${ip}]`
+}
+
 export class ServerSides {
   private occupied = new Set<string>()
   private receiving = false

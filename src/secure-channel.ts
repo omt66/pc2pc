@@ -31,6 +31,7 @@ export class SecureChannel extends EventEmitter {
   private paused = false
   private sides?: ServerSides
   side?: string
+  peerPlatform?: string
   control?: ControlRole
 
   constructor(
@@ -95,6 +96,9 @@ export class SecureChannel extends EventEmitter {
     this.consume()
     if (!this.paused) this.socket.resume()
   }
+  private sendAuthentication() {
+    this.send({ type: "authenticate", version: 1, control: this.control, side: this.side, platform: process.platform })
+  }
   private consume(data?: Buffer) {
     if (data) this.pending = Buffer.concat([this.pending, data])
     if (!this.txKey) {
@@ -110,7 +114,7 @@ export class SecureChannel extends EventEmitter {
       this.txKey = derive(this.hello[4] ? "client" : "server")
       this.rxKey = derive(this.hello[4] ? "server" : "client")
       this.pending = this.pending.subarray(HELLO_SIZE)
-      if (!this.sides) this.send({ type: "authenticate", version: 1, control: this.control, side: this.side })
+      if (!this.sides) this.sendAuthentication()
     }
     while (!this.paused && !this.socket.destroyed && this.pending.length >= 4) {
       let size = this.pending.readUInt32BE(0)
@@ -148,8 +152,9 @@ export class SecureChannel extends EventEmitter {
             return
           }
           this.side = side
-          this.send({ type: "authenticate", version: 1, control: this.control, side })
+          this.sendAuthentication()
         } else if (this.isClient && sideEdge(message.side)) this.side = message.side
+        if (typeof message.platform === "string") this.peerPlatform = message.platform
         this.authenticated = true
         this.socket.setTimeout(0)
         this.emit("ready", message.control)

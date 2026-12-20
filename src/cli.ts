@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process"
 import { mkdirSync, readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import pkg from "../package.json" with { type: "json" }
-import { ServerSides, opposite, sideEdge } from "./sides.ts"
+import { ServerSides, opposite, peerLabel, sideEdge } from "./sides.ts"
 import { SecureChannel } from "./secure-channel.ts"
 import { pairingCredentials } from "./credentials.ts"
 import { NativeClipboard } from "./native.ts"
@@ -135,8 +135,8 @@ async function main() {
     let peer = mode === "listen" ? `[${socket.remoteAddress}:${socket.remotePort}] ` : ""
     let log = (message: string) => console.log(peer + message)
     channel.once("ready", (peerControl) => {
-      if (channel.side) peer = `[${channel.side}] `
-      if (mode === "listen") log(`Connected from ${socket.remoteAddress}.`)
+      if (channel.side) peer = peerLabel(channel.side, channel.peerPlatform, socket.remoteAddress) + " "
+      if (mode === "listen") log("Connected.")
       if (attempts) {
         console.log(`Reconnected to ${host}:${port}.`)
         attempts = 0

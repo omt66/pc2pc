@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto"
 import { SecureChannel, parseKey } from "../src/secure-channel.ts"
 import { Receiver, prepareFiles, prepareContent, sendBundle, safeRelative } from "../src/transfer.ts"
 import { ClipboardHub } from "../src/session.ts"
-import { ServerSides, sideEdge } from "../src/sides.ts"
+import { ServerSides, peerLabel, sideEdge } from "../src/sides.ts"
 import { InputRouter, compatibleControl, controlMode, macShortcuts, startControl, validInput } from "../src/control.ts"
 
 function temporary(t) {
@@ -534,6 +534,14 @@ test("custom selection limit also applies to text and images", () => {
   assert.throws(() => prepareContent({ kind: "image", data: "YWJj" }, 2), /limit/)
 })
 
+test("terminal labels show side, peer platform and IP", () => {
+  assert.equal(peerLabel("left", "darwin", "192.168.1.2"), "[left:Mac:192.168.1.2]")
+  assert.equal(peerLabel("left2", "win32", "::ffff:192.168.1.3"), "[left2:PC:192.168.1.3]")
+  assert.equal(peerLabel("right", "linux", "fd00::4"), "[right:Linux:fd00::4]")
+  assert.equal(peerLabel("left", undefined, "10.0.0.2"), "[left:Unknown:10.0.0.2]")
+  assert.equal(peerLabel("left", "unknown", undefined), "[left:Unknown:Unknown]")
+})
+
 test("side names are unique until disconnect, including the implicit left", async (t) => {
   let sides = new ServerSides()
   for (let name of ["left", "right", "top", "bottom"]) assert.equal(sideEdge(name), name)
@@ -542,6 +550,8 @@ test("side names are unique until disconnect, including the implicit left", asyn
   let first = await pair(t, undefined, undefined, undefined, sides)
   await once(first.a, "ready")
   assert.equal(first.a.side, "left")
+  assert.equal(first.a.peerPlatform, process.platform)
+  assert.equal(first.b.peerPlatform, process.platform)
   let duplicate = await pair(t, undefined, "receive", "send", sides, "left")
   let ready = false
   duplicate.b.on("ready", () => { ready = true })
