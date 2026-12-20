@@ -39,13 +39,16 @@ Enter the same passphrase (5–12 characters) on all computers. After **Paired**
 
 ## Mouse and keyboard
 
-A **Windows server** shares its mouse and keyboard with a paired **Mac client** by default. On the Mac, run `pc2pc connect <PC-IP> --side top` if the Mac is above the PC, or use `bottom`, `left` (default) or `right`. Allow the terminal or `pc2pc-control` under **System Settings → Privacy & Security → Accessibility** and reconnect if prompted.
+A **Windows server** shares its mouse and keyboard with Windows and Mac clients by default. Linux clients opt in with `--allow-control`. Update both computers and restart pc2pc. For a client to the right of the server, run the following on the client.
 
-Move past the outside edge of the PC displays to enter the Mac’s main screen. You can still cross between PC monitors normally. Move back across the same boundary or press **Esc** on the PC to return. Clicks, dragging and scrolling follow the mouse.
+- **Windows or Mac** — `pc2pc connect <PC-IP> --side right`
+- **Linux** — `pc2pc connect <PC-IP> --side right --allow-control` and approve the desktop access prompt.
 
-While the pointer is on the Mac, click a text field and type on the PC. **Ctrl** maps to **Command**, **Alt** to **Option**, and the **Windows key** to **Control**. For example, **Ctrl+Z** undoes and **Ctrl+Shift+Z** redoes. Update both computers for full typing support. Older versions may only forward shortcuts.
+Move past the outside edge of the server displays to enter the client. You can still cross between server monitors normally. Move back across the same boundary or press **Esc** on the server to return. Clicks, dragging and scrolling follow the mouse. On Windows and Linux clients, **Ctrl** stays **Ctrl** and the **Windows key** acts as Windows or Super.
 
-For **three-finger drag** on a Windows Precision Touchpad, place the pointer over a window title bar or selection on the Mac, slide three fingers together, then lift to drop. If Windows switches apps, set **Settings → Bluetooth & devices → Touchpad → Three-finger gestures → Swipes** to **Nothing**. This setting also applies when using the PC locally.
+On a **Mac client**, allow the terminal or `pc2pc-control` under **System Settings → Privacy & Security → Accessibility** and reconnect if prompted. **Ctrl** maps to **Command**, **Alt** to **Option**, and the **Windows key** to **Control**. For example, **Ctrl+Z** undoes and **Ctrl+Shift+Z** redoes.
+
+For **three-finger drag** on a Windows Precision Touchpad, place the pointer over a window title bar or selection on the client, slide three fingers together, then lift to drop. If Windows switches apps, set **Settings → Bluetooth & devices → Touchpad → Three-finger gestures → Swipes** to **Nothing**. This setting also applies when using the PC locally.
 
 Click the destination and press **Ctrl+V** to paste. For large transfers, wait for **Peer clipboard ready** before pasting. Use `--clipboard-only` on either computer to disable control.
 

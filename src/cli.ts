@@ -24,12 +24,12 @@ let help = `${pkg.name} — share clipboards, mouse and keyboard
 Enter the same passphrase (5–12 characters) on all computers once.
 New copies sync to all connected clients. Each connection needs a unique side name.
 The pairing key is saved after a successful connection.
-Windows servers share mouse and keyboard with Mac clients. Ctrl maps to Command.
+Windows servers share mouse and keyboard with Windows, Mac and opted-in Linux clients.
 Mac servers share mouse and keyboard with Windows and opted-in Linux clients.
 
   --side <name>       Client position: left (default), right, top, bottom, left2, etc.
   --control <edge>    Server screen edge (default for clients without --side)
-  --allow-control     Accept Mac input on Linux or Windows (default on Windows clients)
+  --allow-control     Accept remote input on Linux or Windows (default on Windows clients)
   --clipboard-only    Disable mouse and keyboard sharing
   --reset             Prompt again and replace the saved key after pairing
   PC2PC_PASSPHRASE    Environment override for unattended use
@@ -142,16 +142,20 @@ async function main() {
         console.log(`Reconnected to ${host}:${port}.`)
         attempts = 0
       }
-      if (channel.control && compatibleControl(channel.control, peerControl))
+      if (channel.control && compatibleControl(channel.control, peerControl, channel.windowsInput))
         startControl(channel, mode === "listen" && edge ? sideEdge(channel.side) : edge, {
           router, log, preparePaste: () => session.preparePaste(),
         })
       else if (values["clipboard-only"])
         log("Clipboard only. This computer started with --clipboard-only.")
+      else if (!control && mode === "connect" && process.platform === "linux" && peerControl)
+        log("Clipboard only. Reconnect on Linux with --allow-control to enable mouse and keyboard sharing.")
+      else if (control && compatibleControl(control, peerControl, true))
+        log("Clipboard only. Update pc2pc on both computers and reconnect to enable input from the Windows server.")
       else if (control === "receive-mouse" && !peerControl)
         log("Clipboard only. The server offered no mouse control. On the PC, check for Windows and pc2pc v0.1.8 or newer with npm start -- --version, then restart with npm start.")
       else if (control === "send-mouse" && !peerControl)
-        log("Clipboard only. The client did not request mouse control. On the Mac, use pc2pc v0.1.8 or newer and reconnect without --clipboard-only.")
+        log("Clipboard only. Reconnect the client without --clipboard-only. On Linux, add --allow-control.")
       else if (control === "send" && peerControl === "send-mouse")
         log("Clipboard only. Both computers are sending input. On the Mac, use --side instead of --control to receive the PC mouse.")
       else if (control || peerControl)

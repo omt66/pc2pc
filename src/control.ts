@@ -35,7 +35,9 @@ export function controlMode(
   return {}
 }
 
-export function compatibleControl(role: ControlRole, peer: unknown) {
+export function compatibleControl(role: ControlRole, peer: unknown, windowsInput = false) {
+  if (windowsInput)
+    return (role === "send-mouse" && peer === "receive") || (role === "receive" && peer === "send-mouse")
   let peers: Record<ControlRole, ControlRole> = {
     send: "receive", receive: "send", "send-mouse": "receive-mouse", "receive-mouse": "send-mouse",
   }
@@ -120,15 +122,17 @@ export function startControl(
   } = {},
 ) {
   let { command = nativeCommand(process.platform, true), router = new InputRouter(), log = console.log } = options
-  let pcToMac = channel.control === "send-mouse" || channel.control === "receive-mouse"
-  if (!options.command && pcToMac) command.push(edge ? "-SendMouse" : "--receive-mouse")
+  let fromPC = channel.windowsInput || channel.control === "send-mouse" || channel.control === "receive-mouse"
+  if (!options.command && channel.control === "send-mouse") command.push("-SendMouse")
+  if (!options.command && channel.control === "receive-mouse") command.push("--receive-mouse")
   let registered = false
   let helper: ReturnType<typeof spawn> | undefined
   let closed = false
   let onReceiver = false
   let pasteEnabled = false
   let shortcutsEnabled = false
-  let keyboardEnabled = false
+  let keyboardEnabled = channel.windowsInput
+  let ctrlDown = false
   let keyboardUsed = false
   let focus = 0
   let receiverIsClient = edge ? !channel.isClient : channel.isClient
@@ -136,15 +140,15 @@ export function startControl(
   let clientSide = edge ? channel.side ?? (channel.isClient ? opposite.get(edge) : edge) : undefined
   function logReady(side: string, keyboard: boolean) {
     let senderEdge = receiverIsClient ? sideEdge(side) : opposite.get(sideEdge(side)!)
-    let sender = pcToMac ? "PC" : "Mac"
+    let sender = fromPC ? "PC" : "Mac"
     log(`Control enabled. Client (${side}). Move past the ${sender}'s ${senderEdge} edge. Press Esc on the ${sender} to return.`)
-    if (pcToMac && !keyboard)
-      log("Keyboard forwarding unconfirmed. Check pc2pc -v on both computers, rebuild the Mac helper if using source, and restart both processes.")
+    if (fromPC && !keyboard)
+      log("Keyboard forwarding unconfirmed. Check pc2pc -v on both computers and restart both processes.")
   }
   function logKeyboard() {
     if (keyboardUsed) return
     keyboardUsed = true
-    log(edge ? "Forwarding keyboard input to the Mac." : "Received keyboard input from the PC.")
+    log(edge ? "Forwarding keyboard input to the client." : "Received keyboard input from the PC.")
   }
   function logCrossing(event: string, side?: unknown) {
     if (!onReceiver && event.startsWith("move ")) onReceiver = true
@@ -160,7 +164,7 @@ export function startControl(
     let side = edge ? logCrossing(event, clientSide) : undefined
     channel.send({ type: "control", event, clientSide: side })
   }
-  let forward = pcToMac ? send : macShortcuts(send)
+  let forward = fromPC ? send : macShortcuts(send)
   let heartbeat = setInterval(() => {
     if (channel.socket.destroyed) return
     if (Date.now() - lastPing > 10000) return channel.fail(new Error("Remote control timed out."), true)
@@ -178,8 +182,13 @@ export function startControl(
     let start = Date.now()
     let ready = options.preparePaste ? await options.preparePaste() : true
     if (closed || channel.socket.destroyed || target !== focus) return
-    if (ready && Date.now() - start < 2000) send("paste")
-    else log("Paste skipped. Try again when the Mac clipboard is ready.")
+    if (!ready || Date.now() - start >= 2000) return log("Paste skipped. Try again when the client clipboard is ready.")
+    if (!channel.windowsInput) return send("paste")
+    // Windows and Linux accept virtual keys. Ctrl may have been released during the copy.
+    if (!ctrlDown) send("key 17 1")
+    send("key 86 1")
+    send("key 86 0")
+    if (!ctrlDown) send("key 17 0")
   }
   function onInput(event: string) {
     if (closed || channel.socket.destroyed) return
@@ -192,8 +201,9 @@ export function startControl(
       return
     }
     if (event === "keyboard-unavailable") return log("Windows could not capture the keyboard. Control stayed on the PC.")
-    if (pcToMac && event.startsWith("key ")) {
+    if (fromPC && event.startsWith("key ")) {
       if (!(edge && keyboardEnabled && onReceiver)) return
+      if (event.startsWith("key 17 ")) ctrlDown = event.endsWith(" 1")
       logKeyboard()
     }
     if (event === "paste-unavailable") return log("Windows could not reserve Ctrl+V. Use Command+V on the Mac.")
@@ -201,9 +211,10 @@ export function startControl(
       if (edge && shortcutsEnabled && onReceiver) send(event)
       return
     }
+    if (event === "release") ctrlDown = false
     if (event === "release" || event.startsWith("button ")) focus++
     if (event === "paste") {
-      if (edge && pasteEnabled && onReceiver) void paste().catch(error => log(`Paste failed: ${error.message}`))
+      if (edge && (channel.windowsInput || pasteEnabled) && onReceiver) void paste().catch(error => log(`Paste failed: ${error.message}`))
       return
     }
     if ((event === "ready" || event === "ready keyboard") && edge && clientSide) {
@@ -226,6 +237,8 @@ export function startControl(
     if (typeof event === "string" && event.length <= 32) {
       if (edge && !registered && /^screen [1-9]\d{0,4} [1-9]\d{0,4}$/.test(event)) {
         registered = true
+        // Request the full Windows keyboard hook. Only virtual keys go to these clients.
+        if (channel.windowsInput) return router.add(command, channel, edge, event.slice(7) + " paste shortcuts keyboard", onInput)
         pasteEnabled = channel.control === "send-mouse" && supportsPaste
         shortcutsEnabled = pasteEnabled && supportsShortcuts
         keyboardEnabled = shortcutsEnabled && supportsKeyboard
@@ -234,13 +247,13 @@ export function startControl(
         return router.add(command, channel, edge, event.slice(7) + features, onInput)
       }
       let valid = validInput(event)
-      if (pcToMac && event.startsWith("key ")) valid &&= keyboardEnabled && onReceiver
+      if (fromPC && event.startsWith("key ")) valid &&= keyboardEnabled && onReceiver
       if (event === "paste") valid = pasteEnabled && onReceiver
       if (/^shortcut \d{1,3} [01]$/.test(event)) valid = shortcutsEnabled && onReceiver
       if (!edge && helper && valid) {
         if (helper.stdin!.writableLength > 65536) throw new Error("Remote input helper is unresponsive.")
         helper.stdin!.write(event + "\n")
-        if (pcToMac && event.startsWith("key ")) logKeyboard()
+        if (fromPC && event.startsWith("key ")) logKeyboard()
         logCrossing(event, clientSide ?? side)
         return
       }
@@ -251,7 +264,7 @@ export function startControl(
     helper = launch(command, onInput, (error) => {
       if (!closed) channel.fail(error)
     })
-    if (pcToMac) log("Allowing remote input from the paired PC. Press Ctrl+C here to stop.")
+    if (fromPC) log("Allowing remote input from the paired PC. Press Ctrl+C here to stop.")
     else log("Allowing the paired Mac to control this desktop. Press Ctrl+C here to stop.")
   }
 }

@@ -99,6 +99,67 @@ test("Windows and Mac negotiate mouse control and respect clipboard-only mode", 
   assert.throws(() => controlMode("listen", { control: "up" }, "win32"))
 })
 
+for (let platform of ["win32", "linux"]) {
+  test(`Windows controls a ${platform} client with native modifiers and Ctrl+V`, async t => {
+    let server = controlMode("listen", {}, "win32")
+    let client = controlMode("connect", platform === "linux" ? { "allow-control": true } : {}, platform)
+    let { a, b } = await pair(t, undefined, client.role, server.role, new ServerSides(), "right2")
+    let [clientReady, serverReady] = await Promise.all([once(a, "ready"), once(b, "ready")])
+    assert.ok(a.windowsInput && b.windowsInput)
+    assert.ok(compatibleControl(a.control, clientReady[0], a.windowsInput))
+    assert.ok(compatibleControl(b.control, serverReady[0], b.windowsInput))
+    let file = path.join(temporary(t), "events")
+    let lines = []
+    let log = line => lines.push(line)
+    let input
+    let router = { add(command, channel, edge, size, send) {
+      assert.equal(command.at(-1), "-SendMouse")
+      assert.equal(edge, "right")
+      assert.equal(size, "800 600 paste shortcuts keyboard")
+      input = send
+    } }
+    startControl(b, sideEdge(b.side), { router, log, preparePaste: async () => true })
+    startControl(a, undefined, { log, command: [process.execPath, "-e", `
+      process.stdin.on("data", chunk => require("node:fs").appendFileSync(process.argv[1], chunk))
+      console.log("screen 800 600")
+    `, file] })
+    await until(() => input)
+    input("ready keyboard")
+    input("key 65 1")
+    let events = ["move 3 10", "button 0 1", "button 0 0", "scroll 0 -120", "key 91 1", "key 91 0", "key 17 1"]
+    events.forEach(input)
+    input("paste")
+    if (platform === "linux") input("key 17 0") // Ctrl released before the clipboard is ready.
+    await until(() => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("key 86 0"))
+    if (platform === "win32") input("key 17 0")
+    input("release")
+    input("key 65 1")
+    await until(() => fs.readFileSync(file, "utf8").endsWith("release\n"))
+    if (platform === "linux") events.push("key 17 0", "key 17 1")
+    events.push("key 86 1", "key 86 0", "key 17 0", "release")
+    assert.equal(fs.readFileSync(file, "utf8"), events.join("\n") + "\n")
+    assert.equal(lines.filter(line => line.includes("PC's right edge")).length, 2)
+    assert.ok(lines.every(line => !line.includes("Mac")))
+  })
+}
+
+test("Windows input requires both peers to opt in and support it", async t => {
+  for (let [client, server] of [[undefined, "send-mouse"], ["receive", undefined], ["receive", "send"], ["receive-mouse", "send-mouse"]]) {
+    let { a, b } = await pair(t, undefined, client, server, new ServerSides())
+    await Promise.all([once(a, "ready"), once(b, "ready")])
+    assert.ok(!a.windowsInput && !b.windowsInput)
+  }
+  // Legacy versions exchange the same roles without the capability flag.
+  let { a, b } = await pair(t, undefined, "receive", "send-mouse", new ServerSides())
+  for (let channel of [a, b]) {
+    let send = channel.send.bind(channel)
+    channel.send = ({ windowsInput, ...message }) => send(message)
+  }
+  let [client, server] = await Promise.all([once(a, "ready"), once(b, "ready")])
+  assert.equal(compatibleControl(a.control, client[0], a.windowsInput), false)
+  assert.equal(compatibleControl(b.control, server[0], b.windowsInput), false)
+})
+
 for (let [side, y] of [["top", 1077], ["bottom", 3]]) {
   test(`Windows sends mouse events to the Mac on the ${side} edge`, async t => {
     let folder = temporary(t)

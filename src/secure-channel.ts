@@ -30,6 +30,7 @@ export class SecureChannel extends EventEmitter {
   private closeReason?: string
   private paused = false
   private sides?: ServerSides
+  windowsInput = false
   side?: string
   peerPlatform?: string
   control?: ControlRole
@@ -96,8 +97,14 @@ export class SecureChannel extends EventEmitter {
     this.consume()
     if (!this.paused) this.socket.resume()
   }
+  private offersWindowsInput() {
+    return this.control === (this.isClient ? "receive" : "send-mouse")
+  }
   private sendAuthentication() {
-    this.send({ type: "authenticate", version: 1, control: this.control, side: this.side, platform: process.platform })
+    this.send({
+      type: "authenticate", version: 1, control: this.control, side: this.side,
+      platform: process.platform, windowsInput: this.offersWindowsInput() || undefined,
+    })
   }
   private consume(data?: Buffer) {
     if (data) this.pending = Buffer.concat([this.pending, data])
@@ -155,6 +162,8 @@ export class SecureChannel extends EventEmitter {
           this.sendAuthentication()
         } else if (this.isClient && sideEdge(message.side)) this.side = message.side
         if (typeof message.platform === "string") this.peerPlatform = message.platform
+        // Older peers advertise the same roles but cannot pair them together.
+        this.windowsInput = this.offersWindowsInput() && message.windowsInput === true
         this.authenticated = true
         this.socket.setTimeout(0)
         this.emit("ready", message.control)
