@@ -28,23 +28,46 @@ using System.Collections.Specialized;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using Com = System.Runtime.InteropServices.ComTypes;
 public static class ClipboardRevision {
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
 }
 public static class ShellFiles {
     public const string Format = "Shell IDList Array";
+    public const string Marker = "com.pc2pc-bridge.origin";
+    [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItemArray {
+        void BindToHandler(IntPtr context, ref Guid handler, ref Guid iid, out IDataObject selection);
+    }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     static extern int SHParseDisplayName(string path, IntPtr context, out IntPtr id, uint flags, out uint attrs);
     [DllImport("shell32.dll")] static extern IntPtr ILFindLastID(IntPtr id);
     [DllImport("shell32.dll")]
-    static extern int SHCreateDataObject(IntPtr parent, uint count, IntPtr[] children,
-        IDataObject inner, ref Guid iid, out IDataObject selection);
+    static extern int SHCreateShellItemArray(IntPtr parent, IntPtr folder, uint count,
+        IntPtr[] children, out IShellItemArray items);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern uint RegisterClipboardFormat(string name);
+    [DllImport("ole32.dll")] static extern void ReleaseStgMedium(ref Com.STGMEDIUM medium);
     [DllImport("ole32.dll")] static extern int OleSetClipboard(IDataObject data);
     [DllImport("ole32.dll")] static extern int OleFlushClipboard();
 
-    // Let the Shell own the selection. The inner object supplies CF_HDROP,
-    // Preferred DropEffect, our origin marker and any bitmap formats.
-    public static IDataObject Selection(StringCollection paths, IDataObject inner) {
+    static void AddFormat(IDataObject selection, IDataObject extras, string name) {
+        bool bitmap = name == "Bitmap";
+        var format = new Com.FORMATETC {
+            cfFormat = bitmap ? (short)2 : unchecked((short)RegisterClipboardFormat(name)),
+            dwAspect = Com.DVASPECT.DVASPECT_CONTENT, lindex = -1,
+            tymed = bitmap ? Com.TYMED.TYMED_GDI : Com.TYMED.TYMED_HGLOBAL
+        };
+        if ((bitmap || name == "PNG") && extras.QueryGetData(ref format) != 0) return;
+        Com.STGMEDIUM medium;
+        extras.GetData(ref format, out medium);
+        try { selection.SetData(ref format, ref medium, true); }
+        catch { ReleaseStgMedium(ref medium); throw; }
+    }
+
+    // Ask the filesystem folder for its actual copy object. It supplies both
+    // the Shell IDList and CF_HDROP, including the file's Shell attributes.
+    static IDataObject FileSelection(StringCollection paths) {
         string folder = Path.GetDirectoryName(paths[0]);
         IntPtr parent = IntPtr.Zero;
         var ids = new IntPtr[paths.Count];
@@ -58,15 +81,31 @@ public static class ShellFiles {
                 Marshal.ThrowExceptionForHR(SHParseDisplayName(paths[i], IntPtr.Zero, out ids[i], 0, out attrs));
                 children[i] = ILFindLastID(ids[i]);
             }
-            Guid iid = typeof(IDataObject).GUID;
-            IDataObject selection;
-            Marshal.ThrowExceptionForHR(SHCreateDataObject(parent, (uint)children.Length, children,
-                inner, ref iid, out selection));
-            return selection;
+            IShellItemArray items;
+            Marshal.ThrowExceptionForHR(SHCreateShellItemArray(parent, IntPtr.Zero,
+                (uint)children.Length, children, out items));
+            try {
+                Guid handler = new Guid("3981e225-f559-11d3-8e3a-00c04f6837d5"); // BHID_SFUIObject
+                Guid iid = typeof(IDataObject).GUID;
+                IDataObject selection;
+                items.BindToHandler(IntPtr.Zero, ref handler, ref iid, out selection);
+                return selection;
+            } finally { Marshal.ReleaseComObject(items); }
         } finally {
             foreach (IntPtr id in ids) Marshal.FreeCoTaskMem(id);
             Marshal.FreeCoTaskMem(parent);
         }
+    }
+
+    public static IDataObject Selection(StringCollection paths, IDataObject extras) {
+        IDataObject selection = FileSelection(paths);
+        try {
+            AddFormat(selection, extras, "Preferred DropEffect");
+            AddFormat(selection, extras, Marker);
+            AddFormat(selection, extras, "PNG");
+            AddFormat(selection, extras, "Bitmap");
+            return selection;
+        } catch { Marshal.ReleaseComObject(selection); throw; }
     }
 
     // Explorer or a clipboard listener may briefly hold the clipboard open.
@@ -81,8 +120,8 @@ public static class ShellFiles {
         }
     }
 
-    public static bool Publish(StringCollection paths, IDataObject inner, string expectedRevision) {
-        IDataObject selection = Selection(paths, inner);
+    public static bool Publish(StringCollection paths, IDataObject extras, string expectedRevision) {
+        IDataObject selection = Selection(paths, extras);
         try {
             if (!RetryClipboard(() => OleSetClipboard(selection), expectedRevision)) return false;
             // Our STA blocks on stdin between requests. Render all formats now
@@ -96,24 +135,20 @@ public static class ShellFiles {
     static extern int SHCreateShellItemArrayFromDataObject(
         IDataObject data, ref Guid iid, out IntPtr items);
     public static void Verify(IDataObject data) {
-        Guid iid = new Guid("b63ea76d-1f85-456f-a19c-48159efa858b"); // IShellItemArray
+        Guid iid = typeof(IShellItemArray).GUID;
         IntPtr items;
         Marshal.ThrowExceptionForHR(SHCreateShellItemArrayFromDataObject(data, ref iid, out items));
         Marshal.Release(items);
     }
 }
 '@
-function Add-FileSelection($data, $paths) {
-    $data.SetFileDropList($paths)
+function Add-CopyEffect($data) {
     # DROPEFFECT_COPY, stored as a DWORD.
     $effect = [IO.MemoryStream]::new([BitConverter]::GetBytes([uint32]1))
     $data.SetData('Preferred DropEffect', $false, $effect)
 }
 
-function Add-ClipboardImage($data, $paths, $stream, $bitmap) {
-    # Advertise the file copy before the pixels, without SetImage's
-    # auto-converted formats competing with the Shell selection.
-    if ($null -ne $paths) { Add-FileSelection $data $paths }
+function Add-ClipboardImage($data, $stream, $bitmap) {
     $stream.Position = 0
     $data.SetData('PNG', $false, $stream)
     $data.SetData([System.Windows.Forms.DataFormats]::Bitmap, $false, $bitmap)
@@ -142,7 +177,7 @@ function Assert-FileSelection($clipboard, $paths) {
 
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-$marker = 'com.pc2pc-bridge.origin'
+$marker = [ShellFiles]::Marker
 while ($null -ne ($line = [Console]::ReadLine())) {
     $response = @{}
     try {
@@ -188,15 +223,16 @@ while ($null -ne ($line = [Console]::ReadLine())) {
                         [void]$paths.Add([System.IO.Path]::GetFullPath([string]$path))
                     }
                     if ($paths.Count -eq 0) { throw 'No staged files to publish' }
+                    Add-CopyEffect $data
                 }
                 switch ($content.kind) {
                     'text' { $data.SetText([string]$content.text) }
-                    'files' { Add-FileSelection $data $paths }
+                    'files' { }
                     'image' {
                         $bytes = [Convert]::FromBase64String($content.data)
                         $stream = [IO.MemoryStream]::new($bytes)
                         $bitmap = [System.Drawing.Image]::FromStream($stream)
-                        Add-ClipboardImage $data $paths $stream $bitmap
+                        Add-ClipboardImage $data $stream $bitmap
                     }
                     default { throw 'Unsupported clipboard kind' }
                 }
