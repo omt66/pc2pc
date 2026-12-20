@@ -110,6 +110,15 @@ function Add-FileSelection($data, $paths) {
     $data.SetData('Preferred DropEffect', $false, $effect)
 }
 
+function Add-ClipboardImage($data, $paths, $stream, $bitmap) {
+    # Advertise the file copy before the pixels, without SetImage's
+    # auto-converted formats competing with the Shell selection.
+    if ($null -ne $paths) { Add-FileSelection $data $paths }
+    $stream.Position = 0
+    $data.SetData('PNG', $false, $stream)
+    $data.SetData([System.Windows.Forms.DataFormats]::Bitmap, $false, $bitmap)
+}
+
 function Assert-FileSelection($clipboard, $paths) {
     [ShellFiles]::Verify($clipboard)
     if (-not $clipboard.GetDataPresent([ShellFiles]::Format, $false)) {
@@ -172,17 +181,6 @@ while ($null -ne ($line = [Console]::ReadLine())) {
             $stream = $null
             $paths = $null
             try {
-                switch ($content.kind) {
-                    'text' { $data.SetText([string]$content.text) }
-                    'files' { }
-                    'image' {
-                        $bytes = [Convert]::FromBase64String($content.data)
-                        $stream = New-Object System.IO.MemoryStream(,$bytes)
-                        $bitmap = [System.Drawing.Image]::FromStream($stream)
-                        $data.SetImage($bitmap)
-                    }
-                    default { throw 'Unsupported clipboard kind' }
-                }
                 if ($content.kind -eq 'files' -or ($content.kind -eq 'image' -and $content.paths)) {
                     $paths = New-Object System.Collections.Specialized.StringCollection
                     foreach ($path in $content.paths) {
@@ -190,7 +188,17 @@ while ($null -ne ($line = [Console]::ReadLine())) {
                         [void]$paths.Add([System.IO.Path]::GetFullPath([string]$path))
                     }
                     if ($paths.Count -eq 0) { throw 'No staged files to publish' }
-                    Add-FileSelection $data $paths
+                }
+                switch ($content.kind) {
+                    'text' { $data.SetText([string]$content.text) }
+                    'files' { Add-FileSelection $data $paths }
+                    'image' {
+                        $bytes = [Convert]::FromBase64String($content.data)
+                        $stream = [IO.MemoryStream]::new($bytes)
+                        $bitmap = [System.Drawing.Image]::FromStream($stream)
+                        Add-ClipboardImage $data $paths $stream $bitmap
+                    }
+                    default { throw 'Unsupported clipboard kind' }
                 }
                 $data.SetData($marker, [string]$content.origin)
                 if ($null -ne $paths) {
