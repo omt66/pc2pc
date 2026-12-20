@@ -30,17 +30,21 @@ public static class DesktopInput {
         public uint type;
         public Payload payload;
     }
-    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern uint SendInput(uint count, Input[] events, int size);
 
+    const int SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
+    const uint MOUSEEVENTF_MOVE = 1, MOUSEEVENTF_VIRTUALDESK = 0x4000, MOUSEEVENTF_ABSOLUTE = 0x8000;
     static int width, height;
     static bool testing;
+    static Mouse lastMouse;
     static HashSet<int> keys = new HashSet<int>();
     static HashSet<int> buttons = new HashSet<int>();
 
     static void Send(Input input) {
-        if (!testing && SendInput(1, new Input[] { input }, Marshal.SizeOf(typeof(Input))) != 1)
+        if (testing) { lastMouse = input.payload.mouse; return; }
+        if (SendInput(1, new Input[] { input }, Marshal.SizeOf(typeof(Input))) != 1)
             throw new Exception("Windows blocked input. Use a normal desktop window.");
     }
     static void MouseEvent(uint flags, int data, int x, int y) {
@@ -77,8 +81,9 @@ public static class DesktopInput {
         switch (parts[0]) {
             case "move":
                 if (a < 0 || a >= width || b < 0 || b >= height) throw new ArgumentException();
-                // Absolute primary-display coordinates, scaled to 0..65535.
-                MouseEvent(0x8001, 0, (int)((a + 0.5) * 65536 / width), (int)((b + 0.5) * 65536 / height));
+                // Windows maps (0,0) to the virtual desktop's top left, even at a negative origin.
+                MouseEvent(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, 0,
+                    (int)((a + 0.5) * 65536 / width), (int)((b + 0.5) * 65536 / height));
                 break;
             case "button": Button(a, b == 1); break;
             case "key": Key(a, b == 1); break;
@@ -92,17 +97,23 @@ public static class DesktopInput {
     public static void Run(bool selfTest) {
         testing = selfTest;
         if (testing) {
-            width = 1920; height = 1080;
+            width = 3 * 1920; height = 1080;
             if (Marshal.SizeOf(typeof(Input)) != (IntPtr.Size == 8 ? 40 : 28)) throw new Exception("INPUT layout");
-            Apply("move 1919 1079"); Apply("scroll -120 120"); Apply("button 2 1"); Apply("key 17 1");
+            foreach (int x in new int[] { 0, 1919, 1920, 3839, 3840, 5759 }) {
+                Apply("move " + x + " 1079");
+                if (lastMouse.flags != 0xC001 || lastMouse.x * width / 65536 != x || lastMouse.y * height / 65536 != 1079)
+                    throw new Exception("Virtual desktop move at " + x);
+            }
+            Apply("scroll -120 120"); Apply("button 2 1"); Apply("key 17 1");
             if (buttons.Count != 1 || keys.Count != 1) throw new Exception("Missing press");
             Apply("release");
             if (buttons.Count != 0 || keys.Count != 0) throw new Exception("Missing release");
             Console.WriteLine("PASS: Windows input layout, commands and release (simulated)");
             return;
         }
-        SetProcessDPIAware();
-        width = GetSystemMetrics(0); height = GetSystemMetrics(1);
+        SetThreadDpiAwarenessContext(new IntPtr(-4)); // Per-monitor DPI aware v2.
+        width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
         Console.WriteLine("screen " + width + " " + height);
         try {
             string line;

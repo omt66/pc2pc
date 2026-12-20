@@ -51,6 +51,8 @@ Click the destination and press **Ctrl+V** to paste. For large transfers, wait f
 
 A **Mac server** routes mouse and keyboard input to Windows or opted-in Linux clients.
 
+With multiple displays in Windows **Extend** mode, the Mac treats the PC as one desktop. For example, if the PC is on the left, you enter its rightmost monitor and can move across to the others. Reconnect the PC after changing the display layout or resolution.
+
 On either server, clients sharing an edge split it into equal sections in name order, from top to bottom or left to right. For example, with `left` and `left2`, the upper half leads to `left` and the lower half to `left2`. Clipboard-only clients do not take up screen space.
 
 While controlling Windows or Linux from a Mac, **Command** acts as **Ctrl** for all shortcuts, including Cmd+Z for undo and Cmd+C for copy. It no longer sends the Windows or Super key. Press Esc to return to the Mac.
